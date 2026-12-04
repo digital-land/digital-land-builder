@@ -5,6 +5,7 @@
 import os
 import sys
 import logging
+import csv
 import sqlite3
 
 import pandas as pd
@@ -89,12 +90,36 @@ def create_parquet_from_table(df, name, output_dir):
     df.to_parquet(parquet_file_path, engine="pyarrow")
 
 
+def load_dataset_config(db_path, csv_path="var/pipeline/dataset-config.csv"):
+    """Load config's pipeline/dataset-config.csv as the dataset_config table.
+
+    Loaded outside SqlitePackage because environment is deliberately not
+    part of the specification (specification PR #234).
+    """
+    with open(csv_path, newline="") as f:
+        rows = [(r["dataset"], r.get("environment", "")) for r in csv.DictReader(f)]
+
+    conn = sqlite3.connect(db_path)
+    conn.execute("DROP TABLE IF EXISTS dataset_config")
+    conn.execute("CREATE TABLE dataset_config (dataset TEXT, environment TEXT)")
+    conn.executemany(
+        "INSERT INTO dataset_config (dataset, environment) VALUES (?, ?)", rows
+    )
+    conn.execute("CREATE INDEX dataset_config_dataset_index ON dataset_config (dataset)")
+    conn.commit()
+    conn.close()
+
+
 if __name__ == "__main__":
     level = logging.INFO
     logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(message)s")
     path = sys.argv[1] if len(sys.argv) > 1 else "dataset/digital-land.sqlite3"
     package = SqlitePackage("digital-land", path=path, tables=tables, indexes=indexes)
     package.create()
+
+    package = SqlitePackage("digital-land", path=path, tables=tables, indexes=indexes)
+    package.create()
+    load_dataset_config(path)
 
     conn = sqlite3.connect(path)
 
